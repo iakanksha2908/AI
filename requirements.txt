@@ -1,9 +1,13 @@
 unstructured
 tiktoken
-pinecone-client
+pinecone
 pypdf
 openai
 langchain
+langchain-core
+langchain-openai
+langchain-community
+langchain-text-splitters
+python-dotenv
 pandas
 numpy
-python-dotenv
