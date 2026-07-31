@@ -22,7 +22,7 @@ export class Jellyfish {
     this.bellRadiusX = 46 * this.size;
     this.bellRadiusY = 30 * this.size;
     this.segments = 20;
-    this.tentacleCount = Math.round(rand(18, 28));
+    this.tentacleCount = Math.round(rand(12, 18));
     this.oralArmCount = 4;
 
     this.center = new Particle(x, y, { mass: 2.4 * this.size });
@@ -77,23 +77,27 @@ export class Jellyfish {
     const lower = [];
     for (let i = 0; i < this.segments; i++) {
       const a = (i / this.segments) * Math.PI * 2 - Math.PI / 2;
-      if (a > 0.15 && a < Math.PI - 0.15) lower.push(i);
+      if (a > 0.2 && a < Math.PI - 0.2) lower.push(i);
     }
 
     for (let t = 0; t < this.tentacleCount; t++) {
       const rimIndex = lower[Math.floor((t / this.tentacleCount) * lower.length) % lower.length];
-      const anchor = this.rim[rimIndex];
+      const rim = this.rim[rimIndex];
+      // Free root just below the rim so attachment isn't a visible hub on the dome
+      const root = new Particle(rim.x, rim.y + 3 * this.size, { mass: 0.45 });
+      this.constraints.push(new Constraint(rim, root, 3 * this.size, 0.7));
+
       const long = t % 3 !== 0;
       const len = long
-        ? Math.round(16 + this.size * 14 + rand(0, 6))
-        : Math.round(5 + this.size * 4);
-      const spacing = (long ? 5.5 : 4.2) * this.size * rand(0.9, 1.1);
-      const chain = [anchor];
+        ? Math.round(14 + this.size * 12 + rand(0, 5))
+        : Math.round(4 + this.size * 3);
+      const spacing = (long ? 6 : 4.5) * this.size * rand(0.9, 1.1);
+      const chain = [root];
 
       for (let i = 1; i < len; i++) {
         const p = new Particle(
-          anchor.x + rand(-2, 2),
-          anchor.y + i * spacing,
+          root.x + rand(-2, 2),
+          root.y + i * spacing,
           { mass: 0.28 + i * 0.015 }
         );
         chain.push(p);
@@ -106,7 +110,11 @@ export class Jellyfish {
           );
         }
       }
-      this.tentacles.push({ chain, long, width: (long ? 1.1 : 1.6) * this.size * rand(0.85, 1.2) });
+      this.tentacles.push({
+        chain,
+        long,
+        width: (long ? 1.35 : 1.8) * this.size * rand(0.9, 1.25),
+      });
     }
   }
 
@@ -149,7 +157,7 @@ export class Jellyfish {
   #allParticles() {
     const list = [this.center, this.apex, ...this.rim];
     for (const t of this.tentacles) {
-      for (let i = 1; i < t.chain.length; i++) list.push(t.chain[i]);
+      for (const p of t.chain) list.push(p);
     }
     for (const chain of this.oralArms) {
       for (const p of chain) list.push(p);
@@ -381,136 +389,124 @@ export class Jellyfish {
     ctx.arc(cx, cy, this.bellRadiusX * 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Long filaments — soft tapered ribbons, no nodes
+    // Long filaments — one soft ribbon + faint core (avoid stacked strokes)
     for (const t of this.tentacles) {
       if (!t.long) continue;
-      this.#drawSoftStroke(
-        ctx,
-        t.chain,
-        t.width * 3.2,
-        this.palette.fringe,
-        0.06 * g
-      );
       this.#drawRibbon(
         ctx,
         t.chain,
-        t.width * 0.9,
-        hexAlpha(this.palette.fringe, 0.14 * g)
+        t.width * 1.15,
+        hexAlpha(this.palette.fringe, 0.18 * g)
       );
       this.#drawSoftStroke(
         ctx,
         t.chain,
-        t.width * 0.55,
+        Math.max(0.7, t.width * 0.35),
         this.palette.bell,
-        0.22 * g * (0.6 + 0.4 * pulse)
+        0.2 * g * (0.55 + 0.45 * pulse)
       );
     }
 
-    // Oral arms — wider translucent veils
+    // Oral arms — soft veils hanging under the bell only
     for (const chain of this.oralArms) {
-      this.#drawSoftStroke(ctx, chain, 14 * this.size, this.palette.arm, 0.08 * g);
       this.#drawRibbon(
         ctx,
         chain,
-        5.5 * this.size,
-        hexAlpha(this.palette.arm, 0.2 * g)
+        6.5 * this.size,
+        hexAlpha(this.palette.arm, 0.16 * g)
       );
       this.#drawRibbon(
         ctx,
         chain,
-        2.2 * this.size,
-        hexAlpha(this.palette.core, 0.16 * g * (0.5 + pulse * 0.5))
+        2.8 * this.size,
+        hexAlpha(this.palette.core, 0.12 * g * (0.45 + pulse * 0.55))
       );
     }
 
-    // Short rim fringe
+    // Short rim fringe — single soft stroke
     for (const t of this.tentacles) {
       if (t.long) continue;
-      this.#drawSoftStroke(ctx, t.chain, t.width * 2.4, this.palette.fringe, 0.12 * g);
-      this.#drawSoftStroke(ctx, t.chain, t.width * 0.8, this.palette.bell, 0.28 * g);
+      this.#drawSoftStroke(ctx, t.chain, t.width * 1.6, this.palette.fringe, 0.22 * g);
     }
 
-    // Bell body — gelatinous filled dome (no outline)
+    // Bell body — gelatinous filled dome, no hard outline rings
     ctx.globalCompositeOperation = "source-over";
     this.#bellPath(ctx);
     const body = ctx.createRadialGradient(
       cx,
-      this.apex.y + this.bellRadiusY * 0.15,
+      this.apex.y + this.bellRadiusY * 0.2,
       2,
       cx,
-      cy + this.bellRadiusY * 0.15,
-      this.bellRadiusX * 1.2
+      cy + this.bellRadiusY * 0.2,
+      this.bellRadiusX * 1.15
     );
-    body.addColorStop(0, hexAlpha("#ffffff", 0.42 * g));
-    body.addColorStop(0.2, hexAlpha(this.palette.bell, 0.5 * g));
-    body.addColorStop(0.55, hexAlpha(this.palette.core, 0.28 * g));
-    body.addColorStop(0.82, hexAlpha(this.palette.arm, 0.16 * g));
-    body.addColorStop(1, hexAlpha(this.palette.bell, 0.03 * g));
+    body.addColorStop(0, hexAlpha("#ffffff", 0.5 * g));
+    body.addColorStop(0.22, hexAlpha(this.palette.bell, 0.58 * g));
+    body.addColorStop(0.55, hexAlpha(this.palette.core, 0.34 * g));
+    body.addColorStop(0.85, hexAlpha(this.palette.arm, 0.14 * g));
+    body.addColorStop(1, hexAlpha(this.palette.bell, 0.02));
     ctx.fillStyle = body;
     ctx.fill();
 
-    // Soft luminous rim (thick blurry stroke, not a hard wire)
+    // Soft edge feather — wide, very faint, not a wire ring
     ctx.globalCompositeOperation = "lighter";
     this.#bellPath(ctx);
-    ctx.strokeStyle = hexAlpha(this.palette.fringe, 0.18 * g);
-    ctx.lineWidth = 10 * this.size;
-    ctx.stroke();
-    this.#bellPath(ctx);
-    ctx.strokeStyle = hexAlpha(this.palette.bell, 0.28 + pulse * 0.25);
-    ctx.lineWidth = 3 * this.size;
+    ctx.strokeStyle = hexAlpha(this.palette.fringe, 0.1 * g);
+    ctx.lineWidth = 14 * this.size;
     ctx.stroke();
 
-    // Inner translucency / volume
+    // Inner volume highlight (ellipse only — no path strokes)
     const volume = ctx.createRadialGradient(
       cx,
-      cy - this.bellRadiusY * 0.2,
+      cy - this.bellRadiusY * 0.25,
       0,
       cx,
       cy,
-      this.bellRadiusX * 0.75
+      this.bellRadiusX * 0.7
     );
-    volume.addColorStop(0, hexAlpha("#ffffff", 0.2 * g));
-    volume.addColorStop(0.5, hexAlpha(this.palette.bell, 0.08 * g));
+    volume.addColorStop(0, hexAlpha("#ffffff", 0.24 * g));
+    volume.addColorStop(0.55, hexAlpha(this.palette.bell, 0.07 * g));
     volume.addColorStop(1, hexAlpha("#ffffff", 0));
     ctx.fillStyle = volume;
     ctx.beginPath();
     ctx.ellipse(
       cx,
-      cy - this.bellRadiusY * 0.1,
-      this.bellRadiusX * 0.62,
-      this.bellRadiusY * 0.48,
+      cy - this.bellRadiusY * 0.12,
+      this.bellRadiusX * 0.58,
+      this.bellRadiusY * 0.42,
       0,
       0,
       Math.PI * 2
     );
     ctx.fill();
 
-    // Four soft gonad horseshoes — organic blobs, not bright dots
+    // Four soft gonad glows — diffuse, low contrast
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const lx = cx + Math.cos(a) * this.bellRadiusX * 0.32;
-      const ly = cy + Math.sin(a) * this.bellRadiusY * 0.22;
-      const lobe = ctx.createRadialGradient(lx, ly, 0, lx, ly, 16 * this.size);
-      lobe.addColorStop(0, hexAlpha(this.palette.gonad, (0.55 + pulse * 0.35) * g));
-      lobe.addColorStop(0.45, hexAlpha(this.palette.core, 0.18 * g));
+      const lx = cx + Math.cos(a) * this.bellRadiusX * 0.28;
+      const ly = cy + Math.sin(a) * this.bellRadiusY * 0.12;
+      const lobe = ctx.createRadialGradient(lx, ly, 0, lx, ly, 18 * this.size);
+      lobe.addColorStop(0, hexAlpha(this.palette.gonad, (0.32 + pulse * 0.28) * g));
+      lobe.addColorStop(0.5, hexAlpha(this.palette.core, 0.1 * g));
       lobe.addColorStop(1, hexAlpha(this.palette.gonad, 0));
       ctx.fillStyle = lobe;
       ctx.beginPath();
-      ctx.ellipse(lx, ly, 11 * this.size, 8 * this.size, a, 0, Math.PI * 2);
+      ctx.ellipse(lx, ly, 13 * this.size, 9 * this.size, a, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Underside shadow for dome depth
+    // Soft underside shade for dome depth (no second stroke)
     ctx.globalCompositeOperation = "source-over";
     const shade = ctx.createRadialGradient(
       cx,
-      cy + this.bellRadiusY * 0.35,
+      cy + this.bellRadiusY * 0.4,
       0,
       cx,
-      cy + this.bellRadiusY * 0.1,
-      this.bellRadiusX * 0.9
+      cy,
+      this.bellRadiusX * 0.95
     );
-    shade.addColorStop(0, "rgba(3, 12, 22, 0.18)");
+    shade.addColorStop(0, "rgba(3, 12, 22, 0.14)");
+    shade.addColorStop(0.65, "rgba(3, 12, 22, 0.04)");
     shade.addColorStop(1, "rgba(3, 12, 22, 0)");
     this.#bellPath(ctx);
     ctx.fillStyle = shade;
