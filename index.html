@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aurelia — Bioluminescent Jellyfish</title>
+    <meta
+      name="description"
+      content="An interactive jellyfish simulation with soft-body physics and bioluminescent glow."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Outfit:wght@300;400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="jelly/css/style.css" />
+  </head>
+  <body>
+    <div class="atmosphere" aria-hidden="true">
+      <div class="caustic"></div>
+      <div class="vignette"></div>
+    </div>
+
+    <canvas id="ocean" aria-label="Interactive jellyfish simulation"></canvas>
+
+    <header class="brand">
+      <p class="brand__name">Aurelia</p>
+      <h1 class="brand__headline">Drift with the deep.</h1>
+      <p class="brand__sub">
+        Soft-body physics, pulsing swim cycles, and living bioluminescence.
+      </p>
+      <div class="brand__actions">
+        <button type="button" class="btn btn--primary" id="spawn-btn">
+          Release a jelly
+        </button>
+        <button type="button" class="btn btn--ghost" id="pulse-btn">
+          Pulse all
+        </button>
+      </div>
+    </header>
+
+    <aside class="hud" aria-label="Simulation controls">
+      <label class="hud__row">
+        <span>Current</span>
+        <input id="current-slider" type="range" min="0" max="100" value="35" />
+      </label>
+      <label class="hud__row">
+        <span>Glow</span>
+        <input id="glow-slider" type="range" min="20" max="100" value="70" />
+      </label>
+      <p class="hud__hint">Move to stir the water · Click to attract · Space to pulse</p>
+    </aside>
+
+    <footer class="credit">
+      <span id="count">0 jellies</span>
+      <span class="dot" aria-hidden="true"></span>
+      <span>Verlet soft-body · Canvas bloom</span>
+    </footer>
+
+    <script type="module" src="jelly/js/main.js"></script>
+  </body>
+</html>
