@@ -1,147 +1,109 @@
 import { Particle, Constraint, lerp, rand, swimPulse, clamp } from "./physics.js";
 
 const PALETTES = [
-  { bell: "#a8fff0", core: "#5eead4", gonad: "#fde68a", arm: "#99f6e4", fringe: "#ccfff5" },
-  { bell: "#bfdbfe", core: "#7dd3fc", gonad: "#fbcfe8", arm: "#a5b4fc", fringe: "#e0f2fe" },
-  { bell: "#fecdd3", core: "#fda4af", gonad: "#fde68a", arm: "#fbcfe8", fringe: "#ffe4e6" },
-  { bell: "#bbf7d0", core: "#6ee7b7", gonad: "#fef08a", arm: "#a7f3d0", fringe: "#dcfce7" },
+  { bell: "#b8fff3", core: "#5eead4", gonad: "#fde68a", arm: "#99f6e4", fringe: "#ecfeff" },
+  { bell: "#dbeafe", core: "#7dd3fc", gonad: "#fbcfe8", arm: "#c4b5fd", fringe: "#f0f9ff" },
+  { bell: "#ffe4e6", core: "#fda4af", gonad: "#fde68a", arm: "#fbcfe8", fringe: "#fff1f2" },
+  { bell: "#dcfce7", core: "#6ee7b7", gonad: "#fef08a", arm: "#a7f3d0", fringe: "#f0fdf4" },
 ];
 
+/**
+ * Organic jellyfish: procedural soft dome + Verlet tentacle chains.
+ * The physics skeleton is never drawn — only filled soft shapes.
+ */
 export class Jellyfish {
   constructor(x, y, options = {}) {
-    this.size = options.size ?? rand(0.75, 1.4);
+    this.size = options.size ?? rand(0.8, 1.45);
     this.palette = options.palette ?? PALETTES[(Math.random() * PALETTES.length) | 0];
-    this.glow = options.glow ?? rand(0.65, 1);
+    this.glow = options.glow ?? rand(0.7, 1);
     this.phase = Math.random();
-    this.pulseRate = rand(0.22, 0.4);
+    this.pulseRate = rand(0.2, 0.38);
     this.thrustBoost = 0;
     this.age = 0;
     this.hueShift = rand(0, Math.PI * 2);
 
-    // Dome proportions — wide umbrella, shallow height
-    this.bellRadiusX = 46 * this.size;
-    this.bellRadiusY = 30 * this.size;
-    this.segments = 20;
-    this.tentacleCount = Math.round(rand(12, 18));
-    this.oralArmCount = 4;
+    this.bellW = 52 * this.size;
+    this.bellH = 34 * this.size;
 
-    this.center = new Particle(x, y, { mass: 2.4 * this.size });
-    this.apex = new Particle(x, y - this.bellRadiusY * 0.85, { mass: 1.2 });
-    this.rim = [];
+    this.body = new Particle(x, y, { mass: 3 * this.size });
     this.constraints = [];
-    this.spokeConstraints = [];
-    this.apexConstraint = null;
     this.tentacles = [];
     this.oralArms = [];
     this.trail = [];
 
-    this.#buildBell(x, y);
     this.#buildTentacles();
     this.#buildOralArms();
   }
 
-  #buildBell(x, y) {
-    this.apexConstraint = new Constraint(
-      this.center,
-      this.apex,
-      this.bellRadiusY * 0.85,
-      0.5
-    );
-    this.constraints.push(this.apexConstraint);
-
-    for (let i = 0; i < this.segments; i++) {
-      const a = (i / this.segments) * Math.PI * 2 - Math.PI / 2;
-      // Flatten underside slightly so silhouette reads as a dome, not a circle
-      const flatten = a > 0 && a < Math.PI ? 0.55 : 1;
-      const px = x + Math.cos(a) * this.bellRadiusX;
-      const py = y + Math.sin(a) * this.bellRadiusY * flatten;
-      const p = new Particle(px, py, { mass: 0.85 });
-      this.rim.push(p);
-      const spoke = new Constraint(this.center, p, null, 0.38);
-      this.spokeConstraints.push(spoke);
-      this.constraints.push(spoke);
-      this.constraints.push(new Constraint(this.apex, p, null, 0.22));
-    }
-
-    for (let i = 0; i < this.segments; i++) {
-      const a = this.rim[i];
-      const b = this.rim[(i + 1) % this.segments];
-      this.constraints.push(new Constraint(a, b, null, 0.7));
-      const c = this.rim[(i + 2) % this.segments];
-      this.constraints.push(new Constraint(a, c, null, 0.2));
-    }
-  }
-
   #buildTentacles() {
-    // Fine fringe + longer filaments only along the lower rim
-    const lower = [];
-    for (let i = 0; i < this.segments; i++) {
-      const a = (i / this.segments) * Math.PI * 2 - Math.PI / 2;
-      if (a > 0.2 && a < Math.PI - 0.2) lower.push(i);
-    }
-
-    for (let t = 0; t < this.tentacleCount; t++) {
-      const rimIndex = lower[Math.floor((t / this.tentacleCount) * lower.length) % lower.length];
-      const rim = this.rim[rimIndex];
-      // Free root just below the rim so attachment isn't a visible hub on the dome
-      const root = new Particle(rim.x, rim.y + 3 * this.size, { mass: 0.45 });
-      this.constraints.push(new Constraint(rim, root, 3 * this.size, 0.7));
-
-      const long = t % 3 !== 0;
+    const count = Math.round(rand(14, 20));
+    for (let t = 0; t < count; t++) {
+      const u = t / (count - 1);
+      // Spread across underside of bell
+      const attachX = (u - 0.5) * this.bellW * 1.55;
+      const long = t % 4 !== 0;
       const len = long
-        ? Math.round(14 + this.size * 12 + rand(0, 5))
-        : Math.round(4 + this.size * 3);
-      const spacing = (long ? 6 : 4.5) * this.size * rand(0.9, 1.1);
-      const chain = [root];
+        ? Math.round(18 + this.size * 14 + rand(0, 8))
+        : Math.round(6 + this.size * 4);
+      const spacing = (long ? 5.8 : 4.2) * this.size;
 
+      const root = new Particle(
+        this.body.x + attachX,
+        this.body.y + this.bellH * 0.35,
+        { mass: 0.5 }
+      );
+      // Soft hitch to body — solved each frame by repositioning root, not drawn
+      const chain = [root];
       for (let i = 1; i < len; i++) {
-        const p = new Particle(
-          root.x + rand(-2, 2),
-          root.y + i * spacing,
-          { mass: 0.28 + i * 0.015 }
-        );
+        const p = new Particle(root.x, root.y + i * spacing, {
+          mass: 0.25 + i * 0.012,
+        });
         chain.push(p);
         this.constraints.push(
-          new Constraint(chain[i - 1], p, spacing, 0.62 - Math.min(0.25, i * 0.012))
+          new Constraint(chain[i - 1], p, spacing, 0.68 - Math.min(0.3, i * 0.01))
         );
         if (i > 1) {
           this.constraints.push(
-            new Constraint(chain[i - 2], p, spacing * 1.92, 0.06)
+            new Constraint(chain[i - 2], p, spacing * 1.95, 0.05)
           );
         }
       }
+
       this.tentacles.push({
         chain,
+        attachX,
         long,
-        width: (long ? 1.35 : 1.8) * this.size * rand(0.9, 1.25),
+        width: (long ? 1.5 : 2.1) * this.size * rand(0.85, 1.2),
+        sway: rand(0, Math.PI * 2),
       });
     }
   }
 
   #buildOralArms() {
-    const len = Math.round(12 + this.size * 8);
-    for (let t = 0; t < this.oralArmCount; t++) {
-      const angle = (t / this.oralArmCount) * Math.PI * 2 + Math.PI / 4;
-      const ax = this.center.x + Math.cos(angle) * this.bellRadiusX * 0.18;
-      const ay = this.center.y + this.bellRadiusY * 0.15;
-      const root = new Particle(ax, ay, { mass: 0.9 });
-      this.constraints.push(new Constraint(this.center, root, null, 0.55));
-
+    for (let t = 0; t < 4; t++) {
+      const angle = (t / 4) * Math.PI * 2 + Math.PI / 4;
+      const len = Math.round(11 + this.size * 7);
+      const spacing = 7.2 * this.size;
+      const ox = Math.cos(angle) * this.bellW * 0.12;
+      const root = new Particle(
+        this.body.x + ox,
+        this.body.y + this.bellH * 0.2,
+        { mass: 0.7 }
+      );
       const chain = [root];
-      const spacing = 7.5 * this.size;
       for (let i = 1; i < len; i++) {
-        const p = new Particle(ax + Math.cos(angle) * i * 1.2, ay + i * spacing, {
-          mass: 0.5,
+        const p = new Particle(root.x + ox * 0.1 * i, root.y + i * spacing, {
+          mass: 0.45,
         });
         chain.push(p);
-        this.constraints.push(new Constraint(chain[i - 1], p, spacing, 0.5));
+        this.constraints.push(new Constraint(chain[i - 1], p, spacing, 0.52));
         if (i > 1) {
           this.constraints.push(
-            new Constraint(chain[i - 2], p, spacing * 1.9, 0.07)
+            new Constraint(chain[i - 2], p, spacing * 1.9, 0.06)
           );
         }
       }
-      this.oralArms.push(chain);
+      this.oralArms.push({ chain, ox, angle });
     }
   }
 
@@ -154,158 +116,257 @@ export class Jellyfish {
     this.phase = 0;
   }
 
-  #allParticles() {
-    const list = [this.center, this.apex, ...this.rim];
-    for (const t of this.tentacles) {
-      for (const p of t.chain) list.push(p);
-    }
-    for (const chain of this.oralArms) {
-      for (const p of chain) list.push(p);
-    }
-    return list;
-  }
-
   update(dt, world) {
     this.age += dt;
-    this.phase += dt * this.pulseRate * (1 + this.thrustBoost * 0.8);
+    this.phase += dt * this.pulseRate * (1 + this.thrustBoost * 0.85);
     this.thrustBoost = Math.max(0, this.thrustBoost - dt * 0.85);
 
     const pulse = this.contraction;
-    const contract = 1 - pulse * 0.32;
-    const elongate = 1 + pulse * 0.22;
+    const thrust = pulse * (0.16 + this.thrustBoost * 0.2) * this.size;
+    const targetY = world.height * (0.3 + 0.12 * Math.sin(this.hueShift));
+    const depthErr = (this.body.y - targetY) / world.height;
+    const buoyancy = -0.032 * this.size - depthErr * 0.06;
+    const drift = Math.sin(this.age * 0.32 + this.hueShift) * 0.014;
 
-    // Morph dome for swim cycle
-    for (let i = 0; i < this.segments; i++) {
-      const a = (i / this.segments) * Math.PI * 2 - Math.PI / 2;
-      const flatten = a > 0 && a < Math.PI ? 0.55 + pulse * 0.25 : 1;
-      const rx = this.bellRadiusX * contract;
-      const ry = this.bellRadiusY * elongate * flatten;
-      this.spokeConstraints[i].length = Math.hypot(
-        Math.cos(a) * rx,
-        Math.sin(a) * ry
-      );
-    }
-    this.apexConstraint.length = this.bellRadiusY * 0.85 * (1 + pulse * 0.12);
-
-    const thrust = pulse * (0.14 + this.thrustBoost * 0.18) * this.size;
-    const targetY = world.height * (0.32 + 0.1 * Math.sin(this.hueShift));
-    const depthErr = (this.center.y - targetY) / world.height;
-    const buoyancy = -0.03 * this.size - depthErr * 0.055;
-    const drift = Math.sin(this.age * 0.35 + this.hueShift) * 0.012;
-
-    this.center.applyForce(
-      drift + world.current.x * 0.025,
+    this.body.applyForce(
+      drift + world.current.x * 0.03,
       buoyancy - thrust + world.current.y * 0.02
     );
-    this.apex.applyForce(drift * 0.6, buoyancy - thrust * 1.1);
-
-    for (const p of this.rim) {
-      p.applyForce(
-        world.current.x * 0.016 + rand(-0.0015, 0.0015),
-        buoyancy * 0.65 - thrust * 0.55 + world.current.y * 0.012
-      );
-    }
 
     if (world.pointer.active) {
-      const dx = world.pointer.x - this.center.x;
-      const dy = world.pointer.y - this.center.y;
+      const dx = world.pointer.x - this.body.x;
+      const dy = world.pointer.y - this.body.y;
       const d = Math.hypot(dx, dy) || 1;
-      const strength = clamp(240 / d, 0, 0.1) * (world.pointer.down ? 1.7 : 0.5);
-      this.center.applyForce((dx / d) * strength, (dy / d) * strength);
-
-      for (const t of this.tentacles) {
-        for (let i = 2; i < t.chain.length; i++) {
-          const p = t.chain[i];
-          const tdx = world.pointer.x - p.x;
-          const tdy = world.pointer.y - p.y;
-          const td = Math.hypot(tdx, tdy) || 1;
-          if (td < 180) {
-            const s = (1 - td / 180) * 0.035;
-            p.applyForce(-tdy * s * 0.018, tdx * s * 0.018);
-          }
-        }
-      }
+      const strength = clamp(260 / d, 0, 0.11) * (world.pointer.down ? 1.8 : 0.5);
+      this.body.applyForce((dx / d) * strength, (dy / d) * strength);
     }
 
+    this.body.integrate(dt * 60, 0.99);
+
+    // Keep tentacle roots glued under the animated bell
+    const bellW = this.bellW * (1 - pulse * 0.28);
+    const bellH = this.bellH * (1 + pulse * 0.2);
+    for (const t of this.tentacles) {
+      const root = t.chain[0];
+      root.x = this.body.x + t.attachX * (bellW / this.bellW);
+      root.y = this.body.y + bellH * 0.42;
+      root.ox = root.x;
+      root.oy = root.y;
+      root.pinned = true;
+    }
+    for (const arm of this.oralArms) {
+      const root = arm.chain[0];
+      root.x = this.body.x + arm.ox * (1 - pulse * 0.15);
+      root.y = this.body.y + bellH * 0.25;
+      root.ox = root.x;
+      root.oy = root.y;
+      root.pinned = true;
+    }
+
+    // Forces on free tentacle particles
     for (const t of this.tentacles) {
       for (let i = 1; i < t.chain.length; i++) {
         const p = t.chain[i];
         const depth = i / t.chain.length;
         p.applyForce(
-          world.current.x * (0.012 + depth * 0.02) +
-            Math.sin(this.age * 1.4 + i * 0.35 + this.hueShift) * 0.005,
-          0.012 * depth + world.current.y * 0.01
+          world.current.x * (0.014 + depth * 0.022) +
+            Math.sin(this.age * 1.3 + t.sway + i * 0.3) * 0.006,
+          0.014 * depth + world.current.y * 0.01
         );
+
+        if (world.pointer.active) {
+          const tdx = world.pointer.x - p.x;
+          const tdy = world.pointer.y - p.y;
+          const td = Math.hypot(tdx, tdy) || 1;
+          if (td < 180) {
+            const s = (1 - td / 180) * 0.04;
+            p.applyForce(-tdy * s * 0.02, tdx * s * 0.02);
+          }
+        }
       }
     }
 
-    for (const chain of this.oralArms) {
-      for (let i = 1; i < chain.length; i++) {
-        const p = chain[i];
+    for (const arm of this.oralArms) {
+      for (let i = 1; i < arm.chain.length; i++) {
+        const p = arm.chain[i];
         p.applyForce(
-          world.current.x * 0.014 + Math.sin(this.age * 0.9 + i * 0.5) * 0.004,
-          0.01 + world.current.y * 0.01
+          world.current.x * 0.016 + Math.sin(this.age * 0.85 + arm.angle + i * 0.4) * 0.005,
+          0.012 + world.current.y * 0.01
         );
       }
     }
 
-    const particles = this.#allParticles();
-    for (const p of particles) p.integrate(dt * 60, 0.986);
+    for (const t of this.tentacles) {
+      for (let i = 1; i < t.chain.length; i++) t.chain[i].integrate(dt * 60, 0.985);
+    }
+    for (const arm of this.oralArms) {
+      for (let i = 1; i < arm.chain.length; i++) arm.chain[i].integrate(dt * 60, 0.985);
+    }
 
     for (let k = 0; k < 5; k++) {
       for (const c of this.constraints) c.solve();
-    }
-
-    const margin = 48;
-    for (const p of particles) {
-      if (p.x < margin) p.x += (margin - p.x) * 0.05;
-      if (p.x > world.width - margin) p.x -= (p.x - (world.width - margin)) * 0.05;
-      if (p.y < margin) p.y += (margin - p.y) * 0.08;
-      if (p.y > world.height - margin) {
-        p.y -= (p.y - (world.height - margin)) * 0.07;
-        this.center.applyForce(0, -0.05);
+      // Re-pin roots after solve
+      for (const t of this.tentacles) {
+        const root = t.chain[0];
+        root.x = this.body.x + t.attachX * (bellW / this.bellW);
+        root.y = this.body.y + bellH * 0.42;
+      }
+      for (const arm of this.oralArms) {
+        const root = arm.chain[0];
+        root.x = this.body.x + arm.ox * (1 - pulse * 0.15);
+        root.y = this.body.y + bellH * 0.25;
       }
     }
 
-    if (pulse > 0.5 || Math.random() < 0.06) {
+    // Soft bounds on body
+    const m = 60;
+    if (this.body.x < m) this.body.x += (m - this.body.x) * 0.08;
+    if (this.body.x > world.width - m) this.body.x -= (this.body.x - (world.width - m)) * 0.08;
+    if (this.body.y < m) this.body.y += (m - this.body.y) * 0.1;
+    if (this.body.y > world.height - m) {
+      this.body.y -= (this.body.y - (world.height - m)) * 0.08;
+      this.body.applyForce(0, -0.06);
+    }
+
+    if (pulse > 0.45 || Math.random() < 0.05) {
       this.trail.push({
-        x: this.center.x + rand(-10, 10),
-        y: this.center.y + this.bellRadiusY * 0.3 + rand(0, 12),
+        x: this.body.x + rand(-12, 12),
+        y: this.body.y + bellH * 0.3 + rand(0, 10),
         life: 1,
-        r: rand(1.5, 4) * this.size,
-        color: Math.random() > 0.6 ? this.palette.gonad : this.palette.bell,
+        r: rand(2, 5) * this.size,
+        color: Math.random() > 0.5 ? this.palette.gonad : this.palette.bell,
       });
     }
     for (let i = this.trail.length - 1; i >= 0; i--) {
-      this.trail[i].life -= dt * 0.65;
-      this.trail[i].y += dt * 10;
+      this.trail[i].life -= dt * 0.6;
+      this.trail[i].y += dt * 8;
       if (this.trail[i].life <= 0) this.trail.splice(i, 1);
     }
+
+    this._bellW = bellW;
+    this._bellH = bellH;
   }
 
-  #bellPath(ctx) {
-    const pts = this.rim;
-    const n = pts.length;
+  #drawDome(ctx, g, pulse) {
+    const cx = this.body.x;
+    const cy = this.body.y;
+    const bw = this._bellW ?? this.bellW;
+    const bh = this._bellH ?? this.bellH;
+
+    // Outer aura
+    ctx.globalCompositeOperation = "lighter";
+    const aura = ctx.createRadialGradient(cx, cy, bw * 0.15, cx, cy, bw * 2.6);
+    aura.addColorStop(0, hexAlpha(this.palette.core, 0.3 * g * (0.5 + pulse * 0.5)));
+    aura.addColorStop(0.5, hexAlpha(this.palette.bell, 0.1 * g));
+    aura.addColorStop(1, hexAlpha(this.palette.bell, 0));
+    ctx.fillStyle = aura;
     ctx.beginPath();
-    // Smooth closed silhouette through rim midpoints
-    const m0x = (pts[n - 1].x + pts[0].x) / 2;
-    const m0y = (pts[n - 1].y + pts[0].y) / 2;
-    ctx.moveTo(m0x, m0y);
-    for (let i = 0; i < n; i++) {
-      const p = pts[i];
-      const next = pts[(i + 1) % n];
-      const mx = (p.x + next.x) / 2;
-      const my = (p.y + next.y) / 2;
-      ctx.quadraticCurveTo(p.x, p.y, mx, my);
+    ctx.arc(cx, cy, bw * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Umbrella silhouette: upper dome + softly scalloped underside
+    ctx.globalCompositeOperation = "source-over";
+    ctx.beginPath();
+    ctx.moveTo(cx - bw, cy);
+    ctx.bezierCurveTo(
+      cx - bw * 0.98,
+      cy - bh * 1.35,
+      cx + bw * 0.98,
+      cy - bh * 1.35,
+      cx + bw,
+      cy
+    );
+    // Gentle underside curve (not a hard chord)
+    const scallops = 7;
+    for (let i = 0; i <= scallops; i++) {
+      const u = i / scallops;
+      const x = cx + bw - u * bw * 2;
+      const wave = Math.sin(u * Math.PI * 3) * bh * 0.06 * (1 - pulse * 0.4);
+      const y = cy + Math.sin(u * Math.PI) * bh * 0.22 + wave;
+      if (i === 0) ctx.lineTo(x, y);
+      else ctx.lineTo(x, y);
     }
     ctx.closePath();
+
+    const body = ctx.createRadialGradient(
+      cx,
+      cy - bh * 0.45,
+      2,
+      cx,
+      cy + bh * 0.1,
+      bw * 1.05
+    );
+    body.addColorStop(0, hexAlpha("#ffffff", 0.55 * g));
+    body.addColorStop(0.25, hexAlpha(this.palette.bell, 0.62 * g));
+    body.addColorStop(0.55, hexAlpha(this.palette.core, 0.38 * g));
+    body.addColorStop(0.82, hexAlpha(this.palette.arm, 0.18 * g));
+    body.addColorStop(1, hexAlpha(this.palette.bell, 0.04));
+    ctx.fillStyle = body;
+    ctx.fill();
+
+    // Soft rim light — very diffuse, single pass
+    ctx.globalCompositeOperation = "lighter";
+    ctx.beginPath();
+    ctx.moveTo(cx - bw, cy);
+    ctx.bezierCurveTo(
+      cx - bw * 0.98,
+      cy - bh * 1.35,
+      cx + bw * 0.98,
+      cy - bh * 1.35,
+      cx + bw,
+      cy
+    );
+    ctx.strokeStyle = hexAlpha(this.palette.fringe, 0.14 * g);
+    ctx.lineWidth = 12 * this.size;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Top sheen
+    const sheen = ctx.createRadialGradient(
+      cx - bw * 0.15,
+      cy - bh * 0.55,
+      0,
+      cx,
+      cy - bh * 0.2,
+      bw * 0.65
+    );
+    sheen.addColorStop(0, hexAlpha("#ffffff", 0.28 * g));
+    sheen.addColorStop(1, hexAlpha("#ffffff", 0));
+    ctx.fillStyle = sheen;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy - bh * 0.35, bw * 0.55, bh * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Four diffuse gonad glows
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const lx = cx + Math.cos(a) * bw * 0.28;
+      const ly = cy - bh * 0.05 + Math.sin(a) * bh * 0.18;
+      const lobe = ctx.createRadialGradient(lx, ly, 0, lx, ly, 20 * this.size);
+      lobe.addColorStop(0, hexAlpha(this.palette.gonad, (0.28 + pulse * 0.3) * g));
+      lobe.addColorStop(0.55, hexAlpha(this.palette.core, 0.08 * g));
+      lobe.addColorStop(1, hexAlpha(this.palette.gonad, 0));
+      ctx.fillStyle = lobe;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 14 * this.size, 10 * this.size, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Underside depth
+    ctx.globalCompositeOperation = "source-over";
+    const shade = ctx.createRadialGradient(cx, cy + bh * 0.15, 0, cx, cy, bw);
+    shade.addColorStop(0, "rgba(2, 10, 18, 0.16)");
+    shade.addColorStop(1, "rgba(2, 10, 18, 0)");
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + bh * 0.05, bw * 0.85, bh * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  #ribbonPath(chain, halfWidth) {
-    if (chain.length < 2) return null;
+  #ribbon(ctx, chain, halfW, fill) {
+    if (chain.length < 2) return;
     const left = [];
     const right = [];
-
     for (let i = 0; i < chain.length; i++) {
       const p = chain[i];
       const prev = chain[Math.max(0, i - 1)];
@@ -315,47 +376,39 @@ export class Jellyfish {
       const len = Math.hypot(dx, dy) || 1;
       dx /= len;
       dy /= len;
-      const taper = Math.pow(1 - i / (chain.length - 1), 0.65);
-      const w = halfWidth * (0.35 + 0.65 * taper);
+      const taper = Math.pow(1 - i / (chain.length - 1), 0.7);
+      const w = halfW * (0.3 + 0.7 * taper);
       left.push({ x: p.x - dy * w, y: p.y + dx * w });
       right.push({ x: p.x + dy * w, y: p.y - dx * w });
     }
-    return { left, right };
-  }
 
-  #drawRibbon(ctx, chain, halfWidth, fillStyle) {
-    const rib = this.#ribbonPath(chain, halfWidth);
-    if (!rib) return;
-    const { left, right } = rib;
     ctx.beginPath();
     ctx.moveTo(left[0].x, left[0].y);
     for (let i = 1; i < left.length; i++) {
-      const prev = left[i - 1];
-      const p = left[i];
-      ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
+      const a = left[i - 1];
+      const b = left[i];
+      ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
     }
     ctx.lineTo(right[right.length - 1].x, right[right.length - 1].y);
     for (let i = right.length - 2; i >= 0; i--) {
-      const next = right[i + 1];
-      const p = right[i];
-      ctx.quadraticCurveTo(next.x, next.y, (next.x + p.x) / 2, (next.y + p.y) / 2);
+      const a = right[i + 1];
+      const b = right[i];
+      ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
     }
     ctx.closePath();
-    ctx.fillStyle = fillStyle;
+    ctx.fillStyle = fill;
     ctx.fill();
   }
 
-  #drawSoftStroke(ctx, chain, width, color, alpha) {
+  #softCurve(ctx, chain, width, color, alpha) {
     if (chain.length < 2) return;
     ctx.beginPath();
     ctx.moveTo(chain[0].x, chain[0].y);
     for (let i = 1; i < chain.length; i++) {
-      const prev = chain[i - 1];
-      const p = chain[i];
-      ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + p.x) / 2, (prev.y + p.y) / 2);
+      const a = chain[i - 1];
+      const b = chain[i];
+      ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
     }
-    const last = chain[chain.length - 1];
-    ctx.lineTo(last.x, last.y);
     ctx.strokeStyle = hexAlpha(color, alpha);
     ctx.lineWidth = width;
     ctx.lineCap = "round";
@@ -366,157 +419,46 @@ export class Jellyfish {
   draw(ctx, glowStrength) {
     const pulse = this.contraction;
     const g = this.glow * glowStrength;
-    const cx = this.center.x;
-    const cy = this.center.y;
 
     ctx.save();
-
-    // Ambient aura — no geometry
     ctx.globalCompositeOperation = "lighter";
-    const aura = ctx.createRadialGradient(
-      cx,
-      cy,
-      this.bellRadiusX * 0.2,
-      cx,
-      cy,
-      this.bellRadiusX * 3.2
-    );
-    aura.addColorStop(0, hexAlpha(this.palette.core, 0.28 * g * (0.55 + pulse * 0.45)));
-    aura.addColorStop(0.45, hexAlpha(this.palette.bell, 0.1 * g));
-    aura.addColorStop(1, hexAlpha(this.palette.bell, 0));
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(cx, cy, this.bellRadiusX * 3.2, 0, Math.PI * 2);
-    ctx.fill();
 
-    // Long filaments — one soft ribbon + faint core (avoid stacked strokes)
+    // Tentacles behind the bell
     for (const t of this.tentacles) {
       if (!t.long) continue;
-      this.#drawRibbon(
+      this.#ribbon(ctx, t.chain, t.width * 1.2, hexAlpha(this.palette.fringe, 0.16 * g));
+      this.#softCurve(
         ctx,
         t.chain,
-        t.width * 1.15,
-        hexAlpha(this.palette.fringe, 0.18 * g)
-      );
-      this.#drawSoftStroke(
-        ctx,
-        t.chain,
-        Math.max(0.7, t.width * 0.35),
+        Math.max(0.8, t.width * 0.4),
         this.palette.bell,
-        0.2 * g * (0.55 + 0.45 * pulse)
+        0.18 * g * (0.5 + pulse * 0.5)
       );
     }
 
-    // Oral arms — soft veils hanging under the bell only
-    for (const chain of this.oralArms) {
-      this.#drawRibbon(
+    for (const arm of this.oralArms) {
+      this.#ribbon(ctx, arm.chain, 7 * this.size, hexAlpha(this.palette.arm, 0.14 * g));
+      this.#ribbon(
         ctx,
-        chain,
-        6.5 * this.size,
-        hexAlpha(this.palette.arm, 0.16 * g)
-      );
-      this.#drawRibbon(
-        ctx,
-        chain,
-        2.8 * this.size,
-        hexAlpha(this.palette.core, 0.12 * g * (0.45 + pulse * 0.55))
+        arm.chain,
+        3 * this.size,
+        hexAlpha(this.palette.core, 0.1 * g * (0.4 + pulse * 0.6))
       );
     }
 
-    // Short rim fringe — single soft stroke
     for (const t of this.tentacles) {
       if (t.long) continue;
-      this.#drawSoftStroke(ctx, t.chain, t.width * 1.6, this.palette.fringe, 0.22 * g);
+      this.#ribbon(ctx, t.chain, t.width * 1.1, hexAlpha(this.palette.fringe, 0.2 * g));
     }
 
-    // Bell body — gelatinous filled dome, no hard outline rings
-    ctx.globalCompositeOperation = "source-over";
-    this.#bellPath(ctx);
-    const body = ctx.createRadialGradient(
-      cx,
-      this.apex.y + this.bellRadiusY * 0.2,
-      2,
-      cx,
-      cy + this.bellRadiusY * 0.2,
-      this.bellRadiusX * 1.15
-    );
-    body.addColorStop(0, hexAlpha("#ffffff", 0.5 * g));
-    body.addColorStop(0.22, hexAlpha(this.palette.bell, 0.58 * g));
-    body.addColorStop(0.55, hexAlpha(this.palette.core, 0.34 * g));
-    body.addColorStop(0.85, hexAlpha(this.palette.arm, 0.14 * g));
-    body.addColorStop(1, hexAlpha(this.palette.bell, 0.02));
-    ctx.fillStyle = body;
-    ctx.fill();
+    // Procedural dome on top — hides all attachment structure
+    this.#drawDome(ctx, g, pulse);
 
-    // Soft edge feather — wide, very faint, not a wire ring
-    ctx.globalCompositeOperation = "lighter";
-    this.#bellPath(ctx);
-    ctx.strokeStyle = hexAlpha(this.palette.fringe, 0.1 * g);
-    ctx.lineWidth = 14 * this.size;
-    ctx.stroke();
-
-    // Inner volume highlight (ellipse only — no path strokes)
-    const volume = ctx.createRadialGradient(
-      cx,
-      cy - this.bellRadiusY * 0.25,
-      0,
-      cx,
-      cy,
-      this.bellRadiusX * 0.7
-    );
-    volume.addColorStop(0, hexAlpha("#ffffff", 0.24 * g));
-    volume.addColorStop(0.55, hexAlpha(this.palette.bell, 0.07 * g));
-    volume.addColorStop(1, hexAlpha("#ffffff", 0));
-    ctx.fillStyle = volume;
-    ctx.beginPath();
-    ctx.ellipse(
-      cx,
-      cy - this.bellRadiusY * 0.12,
-      this.bellRadiusX * 0.58,
-      this.bellRadiusY * 0.42,
-      0,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-
-    // Four soft gonad glows — diffuse, low contrast
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const lx = cx + Math.cos(a) * this.bellRadiusX * 0.28;
-      const ly = cy + Math.sin(a) * this.bellRadiusY * 0.12;
-      const lobe = ctx.createRadialGradient(lx, ly, 0, lx, ly, 18 * this.size);
-      lobe.addColorStop(0, hexAlpha(this.palette.gonad, (0.32 + pulse * 0.28) * g));
-      lobe.addColorStop(0.5, hexAlpha(this.palette.core, 0.1 * g));
-      lobe.addColorStop(1, hexAlpha(this.palette.gonad, 0));
-      ctx.fillStyle = lobe;
-      ctx.beginPath();
-      ctx.ellipse(lx, ly, 13 * this.size, 9 * this.size, a, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Soft underside shade for dome depth (no second stroke)
-    ctx.globalCompositeOperation = "source-over";
-    const shade = ctx.createRadialGradient(
-      cx,
-      cy + this.bellRadiusY * 0.4,
-      0,
-      cx,
-      cy,
-      this.bellRadiusX * 0.95
-    );
-    shade.addColorStop(0, "rgba(3, 12, 22, 0.14)");
-    shade.addColorStop(0.65, "rgba(3, 12, 22, 0.04)");
-    shade.addColorStop(1, "rgba(3, 12, 22, 0)");
-    this.#bellPath(ctx);
-    ctx.fillStyle = shade;
-    ctx.fill();
-
-    // Soft trail motes only
+    // Trail motes
     ctx.globalCompositeOperation = "lighter";
     for (const mote of this.trail) {
       const mg = ctx.createRadialGradient(mote.x, mote.y, 0, mote.x, mote.y, mote.r * 3);
-      mg.addColorStop(0, hexAlpha(mote.color, mote.life * 0.45 * g));
+      mg.addColorStop(0, hexAlpha(mote.color, mote.life * 0.4 * g));
       mg.addColorStop(1, hexAlpha(mote.color, 0));
       ctx.fillStyle = mg;
       ctx.beginPath();
