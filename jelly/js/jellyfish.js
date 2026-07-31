@@ -147,19 +147,21 @@ export class Jellyfish {
     }
 
     // Buoyancy + swim thrust on center / rim
-    const thrust = pulse * (0.085 + this.thrustBoost * 0.12) * this.size;
-    const buoyancy = -0.012 * this.size;
-    const drift = Math.sin(this.age * 0.4 + this.hueShift) * 0.008;
+    const thrust = pulse * (0.12 + this.thrustBoost * 0.16) * this.size;
+    const targetY = world.height * (0.28 + 0.12 * Math.sin(this.hueShift));
+    const depthErr = (this.center.y - targetY) / world.height;
+    const buoyancy = -0.028 * this.size - depthErr * 0.05;
+    const drift = Math.sin(this.age * 0.4 + this.hueShift) * 0.01;
 
     this.center.applyForce(
-      drift + world.current.x * 0.02,
+      drift + world.current.x * 0.025,
       buoyancy - thrust + world.current.y * 0.02
     );
 
     for (const p of this.rim) {
       p.applyForce(
-        world.current.x * 0.015 + rand(-0.002, 0.002),
-        buoyancy * 0.6 - thrust * 0.55 + world.current.y * 0.015
+        world.current.x * 0.018 + rand(-0.002, 0.002),
+        buoyancy * 0.7 - thrust * 0.65 + world.current.y * 0.015
       );
     }
 
@@ -193,7 +195,7 @@ export class Jellyfish {
         const depth = i / chain.length;
         p.applyForce(
           world.current.x * (0.01 + depth * 0.02) + Math.sin(this.age * 1.5 + i) * 0.004,
-          0.018 * depth + world.current.y * 0.01
+          0.01 * depth + world.current.y * 0.01
         );
       }
     }
@@ -203,7 +205,7 @@ export class Jellyfish {
         const p = chain[i];
         p.applyForce(
           world.current.x * 0.012 + Math.sin(this.age + i * 0.4) * 0.003,
-          0.014 + world.current.y * 0.01
+          0.008 + world.current.y * 0.01
         );
       }
     }
@@ -251,78 +253,114 @@ export class Jellyfish {
   draw(ctx, glowStrength) {
     const pulse = this.contraction;
     const g = this.glow * glowStrength;
-    const alpha = 0.35 + pulse * 0.45;
+    const alpha = 0.45 + pulse * 0.4;
+
+    ctx.save();
 
     // Soft bloom under body
+    ctx.globalCompositeOperation = "lighter";
     const grd = ctx.createRadialGradient(
       this.center.x,
       this.center.y,
       4,
       this.center.x,
       this.center.y,
-      this.bellRadiusX * 2.4
+      this.bellRadiusX * 2.8
     );
-    grd.addColorStop(0, hexAlpha(this.palette.core, 0.35 * g * alpha));
-    grd.addColorStop(0.45, hexAlpha(this.palette.bell, 0.12 * g));
+    grd.addColorStop(0, hexAlpha(this.palette.core, 0.42 * g * alpha));
+    grd.addColorStop(0.4, hexAlpha(this.palette.bell, 0.16 * g));
     grd.addColorStop(1, hexAlpha(this.palette.bell, 0));
     ctx.fillStyle = grd;
     ctx.beginPath();
-    ctx.arc(this.center.x, this.center.y, this.bellRadiusX * 2.4, 0, Math.PI * 2);
+    ctx.arc(this.center.x, this.center.y, this.bellRadiusX * 2.8, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tentacles
-    this.#drawChains(ctx, this.tentacles, 0.7 * this.size, g, false);
-    // Oral arms (thicker, more opaque)
-    this.#drawChains(ctx, this.oralArms, 2.2 * this.size, g, true);
+    // Tentacles then oral arms
+    this.#drawChains(ctx, this.tentacles, 0.85 * this.size, g, false);
+    this.#drawChains(ctx, this.oralArms, 2.4 * this.size, g, true);
 
-    // Bell membrane
+    // Bell membrane — smooth closed path
+    ctx.globalCompositeOperation = "source-over";
     ctx.beginPath();
-    for (let i = 0; i <= this.segments; i++) {
-      const p = this.rim[i % this.segments];
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
+    const first = this.rim[0];
+    ctx.moveTo(first.x, first.y);
+    for (let i = 0; i < this.segments; i++) {
+      const p = this.rim[i];
+      const n = this.rim[(i + 1) % this.segments];
+      const cx = (p.x + n.x) / 2;
+      const cy = (p.y + n.y) / 2;
+      ctx.quadraticCurveTo(p.x, p.y, cx, cy);
     }
     ctx.closePath();
 
     const bellGrad = ctx.createRadialGradient(
       this.center.x,
-      this.center.y - this.bellRadiusY * 0.2,
+      this.center.y - this.bellRadiusY * 0.25,
       2,
       this.center.x,
-      this.center.y,
-      this.bellRadiusX
+      this.center.y + this.bellRadiusY * 0.1,
+      this.bellRadiusX * 1.15
     );
-    bellGrad.addColorStop(0, hexAlpha(this.palette.bell, 0.55 * g));
-    bellGrad.addColorStop(0.55, hexAlpha(this.palette.core, 0.22 * g));
-    bellGrad.addColorStop(1, hexAlpha(this.palette.accent, 0.08 * g));
+    bellGrad.addColorStop(0, hexAlpha("#e9fffa", 0.5 * g));
+    bellGrad.addColorStop(0.25, hexAlpha(this.palette.bell, 0.55 * g));
+    bellGrad.addColorStop(0.65, hexAlpha(this.palette.core, 0.28 * g));
+    bellGrad.addColorStop(1, hexAlpha(this.palette.accent, 0.12 * g));
     ctx.fillStyle = bellGrad;
     ctx.fill();
 
-    ctx.strokeStyle = hexAlpha(this.palette.bell, 0.35 + pulse * 0.4);
-    ctx.lineWidth = 1.2 * this.size;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = hexAlpha(this.palette.bell, 0.5 + pulse * 0.35);
+    ctx.lineWidth = 1.6 * this.size;
     ctx.stroke();
+
+    // Inner dome highlight
+    ctx.beginPath();
+    ctx.ellipse(
+      this.center.x,
+      this.center.y - this.bellRadiusY * 0.15,
+      this.bellRadiusX * 0.55,
+      this.bellRadiusY * 0.4,
+      0,
+      0,
+      Math.PI * 2
+    );
+    const hi = ctx.createRadialGradient(
+      this.center.x,
+      this.center.y - this.bellRadiusY * 0.3,
+      0,
+      this.center.x,
+      this.center.y,
+      this.bellRadiusX * 0.6
+    );
+    hi.addColorStop(0, hexAlpha("#ffffff", 0.22 * g));
+    hi.addColorStop(1, hexAlpha("#ffffff", 0));
+    ctx.fillStyle = hi;
+    ctx.fill();
 
     // Radial gonads / glow lobes
     for (let i = 0; i < 4; i++) {
       const p = this.rim[Math.floor((i / 4) * this.segments)];
-      const lx = lerp(this.center.x, p.x, 0.45);
-      const ly = lerp(this.center.y, p.y, 0.45);
-      const lobe = ctx.createRadialGradient(lx, ly, 0, lx, ly, 10 * this.size);
-      lobe.addColorStop(0, hexAlpha(this.palette.tip, (0.55 + pulse * 0.4) * g));
+      const lx = lerp(this.center.x, p.x, 0.42);
+      const ly = lerp(this.center.y, p.y, 0.42);
+      const lobe = ctx.createRadialGradient(lx, ly, 0, lx, ly, 14 * this.size);
+      lobe.addColorStop(0, hexAlpha(this.palette.tip, (0.7 + pulse * 0.3) * g));
+      lobe.addColorStop(0.45, hexAlpha(this.palette.core, 0.25 * g));
       lobe.addColorStop(1, hexAlpha(this.palette.tip, 0));
       ctx.fillStyle = lobe;
       ctx.beginPath();
-      ctx.arc(lx, ly, 12 * this.size, 0, Math.PI * 2);
+      ctx.arc(lx, ly, 14 * this.size, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Trail motes
     for (const mote of this.trail) {
       ctx.beginPath();
-      ctx.fillStyle = hexAlpha(mote.color, mote.life * 0.55 * g);
+      ctx.fillStyle = hexAlpha(mote.color, mote.life * 0.6 * g);
       ctx.arc(mote.x, mote.y, mote.r * mote.life, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    ctx.restore();
   }
 
   #drawChains(ctx, chains, width, g, oral) {

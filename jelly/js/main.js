@@ -134,28 +134,9 @@ function frame(now) {
   wake.update(dt);
   wake.draw(ctx);
 
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
   for (const jelly of jellies) {
     jelly.update(dt, world);
     jelly.draw(ctx, world.glow);
-  }
-  ctx.restore();
-
-  // Soft bloom pass: redraw faint larger copies
-  if (world.glow > 0.4) {
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.12 * world.glow;
-    for (const jelly of jellies) {
-      ctx.save();
-      ctx.translate(jelly.center.x, jelly.center.y);
-      ctx.scale(1.08, 1.08);
-      ctx.translate(-jelly.center.x, -jelly.center.y);
-      jelly.draw(ctx, world.glow * 0.6);
-      ctx.restore();
-    }
-    ctx.restore();
   }
 
   drawPointer();
